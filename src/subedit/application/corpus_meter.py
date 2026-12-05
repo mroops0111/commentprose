@@ -10,6 +10,10 @@ from ..domain.ports import SourceParser
 from ..domain.ports.rule import MeasuredRule, Rule, RuleContext
 
 
+# The prose of one rule's count option, under one value a config sets for it.
+_OptionKey = tuple[MeasuredRule[typing.Any], CountOption, int]
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Distribution:
     """Measured values, held in order, whose percentiles are None when nothing was measured."""
@@ -76,10 +80,6 @@ class CorpusStatistics:
         return next((measured for measured in self.surfaces if measured.surface == surface), None)
 
 
-# The prose of one rule's count option, under one value a config sets for it.
-_OptionKey = tuple[MeasuredRule[typing.Any], CountOption, int]
-
-
 class CorpusMeter:
     """Measures how long the prose of each surface runs across a corpus, which is where the default limits come from."""
 
@@ -110,7 +110,9 @@ class CorpusMeter:
             rule_set = rule_set_for(document).for_language(document.language_id)
             if file_type is not None and not rule_set.is_off:
                 by_surface.setdefault(file_type.surface, []).append((document, rule_set))
-        return CorpusStatistics(tuple(self._measure(surface, tuple(read)) for surface, read in by_surface.items()))
+        return CorpusStatistics(
+            tuple(self._measure(surface, tuple(surface_documents)) for surface, surface_documents in by_surface.items())
+        )
 
     def _measure(self, surface: str, documents: tuple[tuple[Document, RuleSet], ...]) -> SurfaceStatistics:
         grouped_line_counts: dict[str, list[int]] = {}

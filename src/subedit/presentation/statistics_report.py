@@ -5,6 +5,7 @@ from ..application.corpus_meter import CorpusStatistics, Distribution, OptionSta
 
 # The low end reads against a minimum, such as the shortest line, and the high end against a maximum.
 _PERCENTILES = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
+# The characters a row's label fills, wider for an option, which names its rule, itself, and its value.
 _LABEL_WIDTH = 24
 _OPTION_LABEL_WIDTH = 58
 
