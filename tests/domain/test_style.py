@@ -400,6 +400,19 @@ def test_a_colon_away_from_any_label_stays_an_error(source: str) -> None:
     assert severities('mid-sentence-colon', markdown(source)) == [Severity.ERROR]
 
 
+@pytest.mark.parametrize(
+    'source',
+    [
+        'ＩＭＰＯＲＴＡＮＴＮＯＴＩＣＥＨＥＲＥ：read this first.\n',
+        'Note Before You Begin Work Here: read this first.\n',
+    ],
+    ids=['wide tag past its characters', 'tag past the label words'],
+)
+def test_a_paragraph_tag_past_a_label_limit_opens_a_sentence(source: str) -> None:
+    rules = rule_set(**{'mid-sentence-colon': RuleSettings(options={'max-tag-words': 6})})
+    assert severities('mid-sentence-colon', markdown(source), rules) == [Severity.ERROR]
+
+
 def test_a_project_can_set_the_label_guess_back_to_an_error() -> None:
     rules = rule_set(**{'mid-sentence-colon': RuleSettings(severity=Severity.ERROR)})
     source = markdown(f'{LIST_LEAD}- Can be empty: the field is optional.\n')
@@ -411,6 +424,21 @@ def test_a_longer_label_limit_reaches_the_label_style_too() -> None:
     rules = rule_set(**{'mid-sentence-colon': RuleSettings(options={'max-label-words': 6})})
     assert severities('mid-sentence-colon', source, rules) == []
     assert '- **Every Test Before a Deploy Runs**: the CI job.' in fixed(source, rules)
+
+
+@pytest.mark.parametrize(
+    ('item', 'expected'),
+    [
+        ('- **The cache is warm**: a clause.', '- **The Cache Is Warm**: a clause.'),
+        (
+            '- **Seven words form this one bold label**: a clause.',
+            '- **Seven Words Form This One Bold Label**: a clause.',
+        ),
+    ],
+    ids=['auxiliary', 'past the plain limit'],
+)
+def test_a_bold_label_is_styled_up_to_the_bold_limit(item: str, expected: str) -> None:
+    assert fixed(markdown(f'{LIST_LEAD}{item}\n')) == f'{LIST_LEAD}{expected}\n'
 
 
 def test_a_label_keeps_its_parenthetical_when_styled() -> None:

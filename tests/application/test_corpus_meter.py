@@ -143,13 +143,20 @@ def test_a_comment_beside_code_is_measured_by_no_rule_on_breaks() -> None:
 @pytest.mark.parametrize(
     ('sentence', 'expected'),
     [
-        pytest.param('It reads files, the rule engine, a fixer, and the rest.', (2, 3), id='items of a serial list'),
+        pytest.param(
+            'It reads the source files, the rule engine, a fixer, and the rest of what the project holds.',
+            (2, 3),
+            id='items of a serial list',
+        ),
         pytest.param(
             'In short, when the cache is cold, the parser reads every file it finds, and the fixer writes.',
             (),
             id='clauses before a closer',
         ),
-        pytest.param('However, the linter, a fixer, and a parser run.', (2, 2), id='a lead-in before the items'),
+        pytest.param(
+            'However, the linter, a fixer, and a parser run over each file.', (2, 2), id='a lead-in before the items'
+        ),
+        pytest.param('It reads files, a fixer, and the rest.', (), id='a sentence that fits on its line'),
     ],
 )
 def test_the_items_of_a_serial_list_are_measured_in_words(sentence: str, expected: tuple[int, ...]) -> None:
@@ -168,15 +175,30 @@ def test_each_kind_of_label_is_measured_against_its_own_limit() -> None:
     )
 
     assert values(options, 'mid-sentence-colon max-bold-label-words') == (3,)
-    assert values(options, 'mid-sentence-colon max-label-words') == (2,)
+    # A tag is held to the label limit as well as its own.
+    assert values(options, 'mid-sentence-colon max-label-words') == (1, 2)
     assert values(options, 'mid-sentence-colon max-full-width-label-characters') == (4,)
     assert values(options, 'mid-sentence-colon max-tag-words') == (1,)
 
 
-def test_a_paragraph_opening_on_wide_text_is_no_label_to_measure() -> None:
-    options = options_of(markdown('ＷＩＤＥ ＴＥＸＴ：then a clause.\n'))  # noqa: RUF001
+def test_a_paragraph_opening_on_lowercase_wide_text_is_no_label_to_measure() -> None:
+    options = options_of(markdown('ｗｉｄｅ ｔｅｘｔ：then a clause.\n'))  # noqa: RUF001
 
     assert values(options, 'mid-sentence-colon max-full-width-label-characters') == ()
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        pytest.param('- Each run of the parser reads these kinds of files and their headers:\n', id='a trailing colon'),
+        pytest.param('- The team meets on the third floor at 10:30 sharp.\n', id='a time'),
+        pytest.param('- Read `host:port` from the config.\n', id='a colon in code'),
+    ],
+)
+def test_a_colon_the_rule_never_judges_measures_no_label(text: str) -> None:
+    options = options_of(markdown(f'A lead.\n\n{text}'))
+
+    assert values(options, 'mid-sentence-colon max-label-words') == ()
 
 
 def test_a_commit_subject_is_measured_in_characters() -> None:

@@ -149,7 +149,8 @@ class MidListBreakRule(MeasuredRule[LaidOutProse]):
     def measure(self, unit: LaidOutProse, context: RuleContext) -> typing.Iterable[Measurement]:
         if unit.stays_on_its_line:
             return
-        for sentence in _prose_sentences(unit, context):
+        # Only a sentence reflow breaks can break between items, so only its items weigh on the limit.
+        for sentence in unit.broken_sentences(context.rule_set.line_width, break_policy(context)):
             for words in serial_item_words(sentence):
                 yield Measurement(_MAX_ITEM_WORDS, words)
 
