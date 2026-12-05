@@ -43,6 +43,17 @@ AutoCorrect autofixes the spacing between CJK and Latin text on every surface.
 
 AutoCorrect ships as a Python dependency, so it runs wherever `subedit` does, and reads `.autocorrectrc` from the working directory.
 
+## Language
+
+These rules check that prose keeps to the language the project declares with `prose-language`, and the author rewrites what they find. They read nothing until the project declares one, for every surface under `[subedit]` or for one under `[surfaces.<name>]`. The declaration changes no other rule, since each reads the text it meets, so an English term in Chinese prose keeps the conventions of English.
+
+| Rule | Catches | Surfaces | Fix Kind | Default | Options |
+| --- | --- | --- | --- | --- | --- |
+| `foreign-language-sentence` | A sentence in a language other than the one declared | `comments`, `markdown`, `commit-messages` | Rewrite | `warning` | `min-foreign-words` (4), `min-foreign-characters` (4) |
+| `foreign-script-character` | A Simplified character in Traditional Chinese prose, or the reverse | `comments`, `markdown`, `commit-messages` | Rewrite | `error` | None |
+
+subedit checks `en`, `zh-Hant`, and `zh-Hans`. A sentence counts as foreign when it holds at least the minimum of the other language, English in words and Chinese in characters, and more of it than of its own. A Chinese sentence carrying a few English terms reads as Chinese, while English carries less Chinese before it reads as Chinese, at two characters to a word. A sentence with none of its own language is foreign at two words or characters, which catches a heading left untranslated. Code, a URL, a quotation, and a parenthetical are not counted, so `建立訂單 (CreateOrder)` passes. Which language a sentence is in is a count, which a list of names can mislead, so the rule is a warning. A character of the other written form is certain, so it is an error. The table of such characters starts with the common ones, and a character that stands for more than one is left to the author.
+
 ## Layout
 
 These rules autofix where text breaks across lines. A surface laid out against a width breaks only between clauses, and Markdown, which has none, keeps each paragraph on one line. A width counts columns, where a wide character such as a Chinese one takes two, as ruff, black, and Prettier count it.

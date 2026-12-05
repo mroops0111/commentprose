@@ -269,6 +269,32 @@ def test_a_surface_takes_off_or_a_table_and_nothing_else(project: Project) -> No
         source().resolve(str(configured(project, '[surfaces]\nmarkdown = "warning"\n')))
 
 
+def test_a_prose_language_set_for_one_surface_reaches_that_surface_alone(project: Project) -> None:
+    project.write(CONFIG_NAME, '[surfaces.markdown]\nprose-language = "zh-Hant"\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('notes.md', '# Notes\n')))
+
+    language = rules.for_language('markdown').prose_language
+    assert language is not None
+    assert language.tag == 'zh-Hant'
+    assert rules.for_language('python').prose_language is None
+
+
+def test_a_surface_declares_its_own_prose_language_over_the_projects(project: Project) -> None:
+    project.write(CONFIG_NAME, '[subedit]\nprose-language = "zh-Hant"\n\n[surfaces.comments]\nprose-language = "en"\n')
+    rules = DEFAULT_CONFIG_SOURCE.resolve(str(project.write('notes.md', '# Notes\n')))
+
+    tags = {language_id: rules.for_language(language_id).prose_language for language_id in ('markdown', 'python')}
+    assert {language_id: language.tag for language_id, language in tags.items() if language} == {
+        'markdown': 'zh-Hant',
+        'python': 'en',
+    }
+
+
+def test_a_prose_language_subedit_does_not_check_is_an_error(project: Project) -> None:
+    with pytest.raises(ConfigError, match=re.escape("surfaces.markdown.prose-language: 'ja' is not a language")):
+        source().resolve(str(configured(project, '[surfaces.markdown]\nprose-language = "ja"\n')))
+
+
 def commit_message_in(project: Project, body: str) -> pathlib.Path:
     project.write(CONFIG_NAME, body)
     return project.write('.git/COMMIT_EDITMSG', 'Fix it\n')
