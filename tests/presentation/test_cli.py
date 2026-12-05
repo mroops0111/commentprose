@@ -97,8 +97,66 @@ def test_check_reads_recent_commit_messages(repository: Project, capsys: pytest.
     assert exit_info.value.code == 1
 
     output = capsys.readouterr().out
-    assert f'{commit}/COMMIT_EDITMSG' in output
+    assert f'{commit}/COMMITTED_MSG' in output
     assert 'subject-too-long' in output
+
+
+def test_check_reads_a_committed_body_past_a_line_opening_on_a_hash(
+    repository: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository.write('subedit.toml', '')
+    repository.git('commit', '-q', '--allow-empty', '-m', 'Add the parser', '-m', '## Summary', '-m', 'word ' * 30)
+    source = repository.write('sample.py', '# note.\n')
+
+    with pytest.raises(SystemExit):
+        app(['check', str(source), '--commits', '1', '--no-delegate'])
+
+    # Only the line of words, which follows the heading, runs past the width.
+    assert 'unbreakable-sentence' in capsys.readouterr().out
+
+
+def test_check_reads_commits_when_every_named_file_is_excluded(
+    repository: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository.write('subedit.toml', '[subedit]\nexclude = ["vendor/*"]\n')
+    repository.git('commit', '-q', '--allow-empty', '-m', 'Add ' + 'a very long subject ' * 5)
+    target = repository.write('vendor/notes.md', '## when to apply\n')
+
+    with pytest.raises(SystemExit) as exit_info:
+        app(['check', str(target), '--commits', '1', '--no-delegate'])
+    assert exit_info.value.code == 1
+    assert 'subject-too-long' in capsys.readouterr().out
+
+
+def test_commits_in_a_linked_worktree_take_that_trees_config(
+    repository: Project, tmp_path_factory: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository.write('subedit.toml', '')
+    repository.git('add', 'subedit.toml')
+    repository.git('commit', '-q', '-m', 'Adopt subedit')
+    worktree = Project(tmp_path_factory.mktemp('worktree') / 'topic')
+    repository.git('worktree', 'add', '-q', '-b', 'topic', str(worktree.root))
+    worktree.write('subedit.toml', '[rules]\nsubject-too-long = "off"\n')
+    worktree.git('commit', '-q', '--allow-empty', '-m', 'Add ' + 'a very long subject ' * 5)
+    source = worktree.write('sample.py', '# note.\n')
+
+    with pytest.raises(SystemExit) as exit_info:
+        app(['check', str(source), '--commits', '1', '--no-delegate'])
+    assert exit_info.value.code == 0, capsys.readouterr().out
+
+
+def test_a_path_with_a_space_finds_its_config_and_takes_its_fixes(tmp_path: pathlib.Path) -> None:
+    project = Project(tmp_path / 'with space')
+    project.write('subedit.toml', '[rules]\nmid-sentence-colon = "off"\n')
+    colon = project.write('colon.md', 'The contract is fixed: implementations return headers.\n')
+    broken = project.write('broken.md', BROKEN_PARAGRAPH)
+
+    with pytest.raises(SystemExit) as exit_info:
+        app(['check', str(colon), '--no-delegate'])
+    assert exit_info.value.code == 0
+    with pytest.raises(SystemExit):
+        app(['fix', str(broken), '--write', '--no-delegate'])
+    assert broken.read_text(encoding='utf-8') != BROKEN_PARAGRAPH
 
 
 def test_stats_reads_commits_only_in_a_repository(project: Project, capsys: pytest.CaptureFixture[str]) -> None:

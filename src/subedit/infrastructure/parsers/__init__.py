@@ -1,4 +1,11 @@
-from .commit_message_parser import COMMIT_MESSAGE, CommitMessageParser
+from .commit_message_parser import (
+    COMMIT_MESSAGE,
+    COMMITTED_MESSAGE,
+    COMMITTED_MESSAGE_NAME,
+    CommitMessageParser,
+    CommittedMessageParser,
+    EditedMessageParser,
+)
 from .composite_parser import CompositeParser
 from .languages import (
     JAVASCRIPT,
@@ -19,6 +26,8 @@ from .tree_sitter_parser import TreeSitterParser
 
 
 __all__ = [
+    'COMMITTED_MESSAGE',
+    'COMMITTED_MESSAGE_NAME',
     'COMMIT_MESSAGE',
     'JAVASCRIPT',
     'JSON',
@@ -29,7 +38,9 @@ __all__ = [
     'YAML',
     'CommentOnlyProfile',
     'CommitMessageParser',
+    'CommittedMessageParser',
     'CompositeParser',
+    'EditedMessageParser',
     'GrammarAdapter',
     'LanguageProfile',
     'MarkdownParser',

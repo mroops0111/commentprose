@@ -157,10 +157,10 @@ In a repository with text of its own, read only your change. `--since` names whe
 
 <br>
 
-A draft that never lands in a file, such as an issue body or a Notion page, reaches subedit on stdin. `--stdin-filename` names the file it stands for, which picks its surface and the config found from it, so `gh issue create --body-file` can take the fixed text straight from `subedit fix -`. A commit message named as `.git/COMMIT_EDITMSG` is read as one:
+A draft that never lands in a file, such as an issue body or a Notion page, reaches subedit on stdin. `--stdin-filename` names the file it stands for, which picks its surface and the config found from it, so `gh issue create --body-file` can take the fixed text straight from `subedit fix -`. A commit message named as `.git/COMMIT_EDITMSG` is read as git hands it to the editor, ending at the first `#` line. One already committed, which git has cleaned, is named `.git/COMMITTED_MSG`, so a heading in its body is read too:
 
 ```sh
-git log -1 --format=%B | subedit fix - --stdin-filename .git/COMMIT_EDITMSG
+git log -1 --format=%B | subedit fix - --stdin-filename .git/COMMITTED_MSG
 ```
 
 </details>
@@ -464,7 +464,7 @@ A surface is a kind of text where prose lives, named in config as below. Every s
 | --- | --- | --- |
 | `comments` | The comments and doc comments of each language below | Layout, because a comment must fit a column limit |
 | `markdown` | `.md` and `.markdown` files | One line per paragraph and the shape of headings, because Markdown has no column limit |
-| `commit-messages` | The files git writes a message to, such as `COMMIT_EDITMSG` | A subject that fits and follows the project convention, and a body laid out by clause within git's width |
+| `commit-messages` | The files git writes a message to, such as `COMMIT_EDITMSG`, and messages already committed | A subject that fits and follows the project convention, and a body laid out by clause within git's width |
 
 <details>
 <summary><b>Comments</b>: the languages read, and what is left alone</summary>

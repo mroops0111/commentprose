@@ -21,6 +21,8 @@ from ..domain.ports.baseline_source import BaselineSource
 from ..domain.ports.external_linter import ExternalLinter
 from ..infrastructure import (
     ALL_RULES,
+    COMMITTED_MESSAGE,
+    COMMITTED_MESSAGE_NAME,
     DEFAULT_CONFIG_SOURCE,
     DEFAULT_PARSER,
     EXTENSIONS,
@@ -80,8 +82,7 @@ def check(
     commits: int = _COMMITS,
 ) -> None:
     """Report findings, and exit non-zero when any is an error."""
-    documents = _with_baselines(_documents_to_read(paths, stdin_filename=stdin_filename), since)
-    documents += _commit_messages(paths, commits)
+    documents = _documents_to_read(paths, stdin_filename=stdin_filename, since=since, commits=commits)
     formatter = _FORMATTERS.get(output)
     if formatter is None:
         typer.echo(f'Unknown output format {output!r}. Choose full, actionable, or json.', err=True)
@@ -110,7 +111,7 @@ def fix(
 
     A draft read from stdin comes back fixed on stdout, with the findings on stderr, so a pipe keeps only the text.
     """
-    documents = _with_baselines(_documents_to_read(paths, stdin_filename=stdin_filename), since)
+    documents = _documents_to_read(paths, stdin_filename=stdin_filename, since=since)
     from_stdin = stdin_filename is not None
     if from_stdin and write:
         _usage_error('--write has no file to write when the draft comes from stdin.')
@@ -126,7 +127,7 @@ def fix(
         if fix_result.has_changes:
             changed_file_count += 1
             if write:
-                pathlib.Path(_file_path(document)).write_text(fix_result.document.text, encoding='utf-8')
+                document.path.write_text(fix_result.document.text, encoding='utf-8')
             elif not from_stdin:
                 typer.echo(_diff(document, fix_result.document))
         if fix_result.unresolved_findings:
@@ -157,8 +158,7 @@ def stats(
     formatter = _STATISTICS_FORMATTERS.get(output)
     if formatter is None:
         _usage_error(f'Unknown output format {output!r}. Choose text or json.')
-    documents = _load(tuple(paths)) + _commit_messages(paths, commits)
-    _require(documents)
+    documents = _documents_to_read(paths, stdin_filename=None, since=None, commits=commits)
     typer.echo(formatter(CorpusMeter(DEFAULT_PARSER, rules=ALL_RULES).run(documents, _rules_for)))
 
 
@@ -199,7 +199,7 @@ def main() -> int:
 
 
 def _rules_for(document: Document) -> RuleSet:
-    return _config(DEFAULT_CONFIG_SOURCE.resolve, _file_path(document))
+    return _config(DEFAULT_CONFIG_SOURCE.resolve, str(document.path))
 
 
 # A config subedit cannot read stops the run, since checking against defaults the project never chose misleads.
@@ -258,17 +258,24 @@ def _is_written_elsewhere(relative: pathlib.Path) -> bool:
 
 
 # Paths and a draft on stdin are two ways to name the input, so a command takes one.
+# Commit messages join either, though a change read since a revision is a change to files, so they take no baseline.
 def _documents_to_read(
-    paths: list[pathlib.Path] | None, *, stdin_filename: pathlib.Path | None
+    paths: list[pathlib.Path] | None,
+    *,
+    stdin_filename: pathlib.Path | None,
+    since: str | None,
+    commits: int = 0,
 ) -> tuple[Document, ...]:
     named = tuple(paths or ())
     if not named:
         _usage_error('Name files or directories, or - for a draft on stdin.')
     if _STDIN in named:
-        return (_draft_on_stdin(named, stdin_filename),)
-    if stdin_filename is not None:
+        files = (_draft_on_stdin(named, stdin_filename),)
+    elif stdin_filename is not None:
         _usage_error('--stdin-filename names a draft read from stdin, so it needs - as the only path.')
-    documents = _load(named)
+    else:
+        files = _load(named)
+    documents = (_with_baselines(files, since) if files else ()) + _commit_messages(named, commits)
     # A hook names the files a commit holds, and one the project excludes has nothing to check, which is no mistake.
     if not documents and all(path.is_file() and _is_excluded(path) for path in named):
         raise typer.Exit(0)
@@ -293,10 +300,7 @@ def _with_baselines(documents: tuple[Document, ...], since: str | None) -> tuple
     if since is None:
         return documents
     source = _baseline_source(since, documents)
-    return tuple(
-        dataclasses.replace(document, baseline=source.baseline_for(pathlib.Path(_file_path(document))))
-        for document in documents
-    )
+    return tuple(dataclasses.replace(document, baseline=source.baseline_for(document.path)) for document in documents)
 
 
 # A file and a revision can share a name, as a file called HEAD would, so a name that is both is refused, as git does.
@@ -337,24 +341,19 @@ def _revision_source(repository: GitRepository | None, since: str) -> GitRevisio
     return GitRevisionBaselineSource(repository, commit) if commit is not None else None
 
 
-def _commit_messages(paths: list[pathlib.Path] | None, count: int) -> tuple[Document, ...]:
+def _commit_messages(paths: tuple[pathlib.Path, ...], count: int) -> tuple[Document, ...]:
     if not count:
         return ()
-    path = (paths or [pathlib.Path('.')])[0]
+    path = paths[0] if paths and paths[0] != _STDIN else pathlib.Path()
     repository = GitRepository.at(path if path.is_dir() else path.parent)
     if repository is None:
         _usage_error(f'--commits reads the history of a git repository, and {path} is in none.')
-    message_file = repository.git_path('COMMIT_EDITMSG')
-    language_id = language_id_for(message_file)
-    if language_id is None:
-        return ()
-    # Each message is named beside git's own message file, in a folder named by its commit,
-    # so a finding says which commit it is in and the message still reads as a commit message.
+    # Each message is named in a folder named by its commit, so a finding says which commit it is in.
     return tuple(
         Document(
-            uri=(message_file.parent / logged.commit / message_file.name).as_uri(),
+            uri=repository.tree_git_path(logged.commit, COMMITTED_MESSAGE_NAME).as_uri(),
             text=logged.message,
-            language_id=language_id,
+            language_id=COMMITTED_MESSAGE.language_id,
         )
         for logged in repository.logged_commits(count)
     )
@@ -389,12 +388,8 @@ def _external_linters(delegate: bool) -> tuple[ExternalLinter, ...]:
     return EXTERNAL_LINTERS
 
 
-def _file_path(document: Document) -> str:
-    return document.uri.removeprefix('file://')
-
-
 def _diff(before: Document, after: Document) -> str:
-    path = _file_path(before)
+    path = str(before.path)
     return ''.join(
         difflib.unified_diff(
             source_lines(before.text),
