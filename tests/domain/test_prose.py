@@ -1,6 +1,7 @@
 import pytest
 
 from subedit.domain.models import Prose
+from subedit.domain.models.prose import text_width
 from subedit.domain.models.reflow import BreakPolicy, break_cost, reflow_sentence
 
 
@@ -15,6 +16,14 @@ GATEWAY = (
 
 def texts(prose: Prose) -> list[str]:
     return [sentence.text for sentence in prose.sentences()]
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [('plain', 5), ('中文', 4), ('Read 設定檔。', 13), ('ＷＩＤＥ', 8)],  # noqa: RUF001
+)
+def test_a_wide_character_fills_two_columns(text: str, expected: int) -> None:
+    assert text_width(text) == expected
 
 
 def test_empty_prose_has_no_sentences() -> None:
