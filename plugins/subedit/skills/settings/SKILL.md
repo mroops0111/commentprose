@@ -49,7 +49,7 @@ Every round has the same three parts, written in the language the user writes in
 Each question follows the same shape.
 
 - **Header**: the setting's name, cut to fit.
-- **Options**: the suggested value first, labelled `(Recommended)` and explained by the measurement behind it. Then the default when it differs, and one stricter or looser value where it helps. AskUserQuestion adds Other for a value of the author's own, so never add one.
+- **Options**: the suggested value first, labelled `(Recommended)` and explained by the measurement behind it. Then the default when it differs, and one stricter or looser value where it helps. AskUserQuestion takes two to four options, so where the suggestion is the default, always add a stricter or looser value. It adds Other for a value of the author's own, so never add one.
 - **No Evidence**: where the data cannot decide, as with a Title Case standard, list the choices with what each changes and mark none recommended.
 
 Wait for the answers before the next round.
@@ -67,7 +67,7 @@ Derive each suggestion by these rules, so the same repository always gets the sa
 - **Commit Style**: suggest `conventional` when most recent subjects open with a type such as `feat:`, and list the types they use. Otherwise suggest `git`.
 - **Exceptions**: suggest a word for `exceptions` only when the Title Case findings flag a name the project writes in lowercase, such as a product or a command.
 - **Exclude**: suggest a path only when its findings are many and it holds prose nobody writes by hand, such as generated docs or test fixtures.
-- **Levels**: list only the rules with findings, with the count and one example message in each option's description. Ask with `multiSelect`, as one question for each move a rule can make from its level now, which are to `error`, to `warning`, and `off`, four rules per question. Offer a rule only the moves that change it, so a rule already at `warning` is never offered `warning`. Recommend nothing, since how strict to be is the author's call.
+- **Levels**: list only the rules with findings, with the count and one example message in each option's description. Ask with `multiSelect`, as one question for each move a rule can make from its level now, which are to `error`, to `warning`, and `off`, three rules per question. Offer a rule only the moves that change it, so a rule already at `warning` is never offered `warning`. End each question with a Keep option that leaves its rules where they are, so a move only one rule can make still offers two options. Recommend nothing, since how strict to be is the author's call.
 
 ## Writing
 
