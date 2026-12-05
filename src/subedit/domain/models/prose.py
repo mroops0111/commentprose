@@ -308,6 +308,11 @@ def is_wide(character: str) -> bool:
     return bool(character) and unicodedata.east_asian_width(character) in {'W', 'F'}
 
 
+def text_width(text: str) -> int:
+    """The columns text fills, where a wide character takes two, as ruff, black, Prettier, and a terminal count it."""
+    return sum(2 if is_wide(character) else 1 for character in text)
+
+
 def words_pattern(words: typing.Iterable[str]) -> re.Pattern[str]:
     """A pattern matching any of the words, the longest first where two overlap, so a phrase matches whole.
 

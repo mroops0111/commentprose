@@ -45,7 +45,7 @@ AutoCorrect ships as a Python dependency, so it runs wherever `subedit` does, an
 
 ## Layout
 
-These rules autofix where text breaks across lines. A surface laid out against a width breaks only between clauses, and Markdown, which has none, keeps each paragraph on one line.
+These rules autofix where text breaks across lines. A surface laid out against a width breaks only between clauses, and Markdown, which has none, keeps each paragraph on one line. A width counts columns, where a wide character such as a Chinese one takes two, as ruff, black, and Prettier count it.
 
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
@@ -67,10 +67,10 @@ These rules catch the sentences no layout can save on a surface laid out against
 | Rule | Catches | Surfaces | Fix Kind | Default | Options |
 | --- | --- | --- | --- | --- | --- |
 | `unbreakable-sentence` | A sentence over the width with no clause comma, or a summary that does not fit one line | `comments`, `commit-messages` | Rewrite | `error` | None |
-| `line-too-short` | A forced break that leaves a line too short to read as a clause | `comments`, `commit-messages` | Rewrite | `warning` | `min-line-characters` (24) |
+| `line-too-short` | A forced break that leaves a line too short to read as a clause | `comments`, `commit-messages` | Rewrite | `warning` | `min-line-width` (24) |
 | `mid-list-break` | A break that seems to fall between the items of a list | `comments`, `commit-messages` | Rewrite | `warning` | `max-item-words` (3) |
 
-Reflow reads the same `min-line-characters` floor, so a fix never lays out a line that `line-too-short` then rejects.
+Reflow reads the same `min-line-width` floor, so a fix never lays out a line that `line-too-short` then rejects.
 
 Whether a comma parts list items, clauses, or an aside is a matter of syntax, which subedit can only guess, so `mid-list-break` is a warning. Reflow still prefers a break that splits no list when it lays a sentence out itself, but it keeps a legal break the author chose. A piece of up to `max-item-words` words between two commas may be a list item. Switching either rule off leaves its concern out of reflow too.
 
@@ -102,7 +102,7 @@ These rules hold the form of a title, a Markdown heading or table header and a c
 | `heading-title-case` | An English heading not in Title Case | `markdown` | Targeted | `error` | `exceptions` (`[]`), `style` (`apa`), `levels` (`[1, 2, 3, 4, 5, 6]`) |
 | `table-header-title-case` | An English table header cell not in Title Case | `markdown` | Targeted | `error` | None |
 | `heading-not-noun-phrase` | A heading that asks a question or gives an instruction | `markdown` | Rewrite | `error` | `levels` (`[1, 2, 3, 4, 5, 6]`) |
-| `subject-too-long` | A subject past the width GitHub and `git log --oneline` show | `commit-messages` | Rewrite | `error` | `max-subject-characters` (72) |
+| `subject-too-long` | A subject past the width GitHub and `git log --oneline` show | `commit-messages` | Rewrite | `error` | `max-subject-width` (72) |
 | `subject-style` | A subject ending in a period, or off the project convention | `commit-messages` | Targeted, or Rewrite for a missing type | `error` | `style` (`git`), `types` (`['build', 'chore', 'ci', 'docs', 'feat', 'fix', 'perf', 'refactor', 'revert', 'style', 'test']`) |
 | `subject-not-imperative` | A subject that reports the change, as in *Fixed* or *Fixes*, rather than giving it as an instruction | `commit-messages` | Rewrite | `warning` | None |
 

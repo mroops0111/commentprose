@@ -57,10 +57,10 @@ def test_a_severity_string_is_honoured(project: Project) -> None:
 
 
 def test_a_table_carries_severity_and_options(project: Project) -> None:
-    target = configured(project, '[rules]\nline-too-short = { severity = "warning", min-line-characters = 30 }\n')
+    target = configured(project, '[rules]\nline-too-short = { severity = "warning", min-line-width = 30 }\n')
     settings = source().resolve(str(target)).settings_for('line-too-short')
     assert settings.severity is Severity.WARNING
-    assert settings.options == {'min-line-characters': 30}
+    assert settings.options == {'min-line-width': 30}
 
 
 def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None:
@@ -87,7 +87,7 @@ def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None
         ),
         pytest.param(
             '[rules]\nline-too-short = { minimum_characters = 30 }\n',
-            'minimum_characters: is not an option of line-too-short, it takes min-line-characters',
+            'minimum_characters: is not an option of line-too-short, it takes min-line-width',
             id='snake case option',
         ),
         pytest.param(
@@ -96,7 +96,7 @@ def test_a_delegated_rule_can_be_tuned_or_switched_off(project: Project) -> None
             id='option of a rule with none',
         ),
         pytest.param(
-            '[rules]\nline-too-short = { min-line-characters = "30" }\n',
+            '[rules]\nline-too-short = { min-line-width = "30" }\n',
             'must be a whole number of zero or more',
             id='option type',
         ),

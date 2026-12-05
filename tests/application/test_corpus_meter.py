@@ -124,7 +124,7 @@ def test_a_broken_sentence_is_measured_by_its_shortest_line_as_the_project_lays_
     sentence = 'the cache keeps every entry it reads from disk, so a second read is quick'
     options = options_of(Document(uri='file:///a.py', text=f'x = 1\n# {sentence}.\n', language_id='python'))
 
-    assert values(options, 'line-too-short min-line-characters') == (len('so a second read is quick.'),)
+    assert values(options, 'line-too-short min-line-width') == (len('so a second read is quick.'),)
 
 
 def test_a_comment_beside_code_is_measured_by_no_rule_on_breaks() -> None:
@@ -137,7 +137,7 @@ def test_a_comment_beside_code_is_measured_by_no_rule_on_breaks() -> None:
     )
 
     assert values(options, 'mid-list-break max-item-words') == ()
-    assert values(options, 'line-too-short min-line-characters') == ()
+    assert values(options, 'line-too-short min-line-width') == ()
 
 
 @pytest.mark.parametrize(
@@ -204,16 +204,16 @@ def test_a_colon_the_rule_never_judges_measures_no_label(text: str) -> None:
 def test_a_commit_subject_is_measured_in_characters() -> None:
     options = options_of(commit_message('Add the parser\n'))
 
-    assert values(options, 'subject-too-long max-subject-characters') == (len('Add the parser'),)
+    assert values(options, 'subject-too-long max-subject-width') == (len('Add the parser'),)
 
 
 def test_an_option_shows_the_value_the_project_sets_beside_its_default() -> None:
     options = options_of(
         commit_message('Add the parser\n'),
-        settings={'subject-too-long': RuleSettings(options={'max-subject-characters': 50})},
+        settings={'subject-too-long': RuleSettings(options={'max-subject-width': 50})},
     )
 
-    measured = options['subject-too-long max-subject-characters']
+    measured = options['subject-too-long max-subject-width']
     assert (measured.option.default, measured.setting) == (72, 50)
 
 
