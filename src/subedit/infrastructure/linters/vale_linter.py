@@ -87,7 +87,7 @@ class ValeLinter(ExternalLinter):
             return ()
         # The text goes in on stdin, because during a fix it is ahead of what the file on disk holds.
         # The path still selects the config sections, and Vale matches them exactly as for a file.
-        source_path = as_known_path(document.uri.removeprefix('file://'), self._aliases)
+        source_path = as_known_path(document.path, self._aliases)
         if not self._needs_fallback:
             process = self._run_vale(document, source_path)
             if process is None:
