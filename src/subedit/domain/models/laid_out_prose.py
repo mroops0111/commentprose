@@ -131,22 +131,38 @@ class LaidOutProse(ProseUnit, abc.ABC):
             return self
         return rebuilt
 
+    def broken_sentences(self, width: int, policy: BreakPolicy) -> tuple[str, ...]:
+        """The sentences whose layout, once reflowed, runs over more than one line."""
+        return tuple(sentence for sentence, _ in self._broken_layouts(width, policy))
+
     def sentences_splitting_a_list(self, width: int, policy: BreakPolicy) -> tuple[str, ...]:
         """The sentences whose layout, once reflowed, breaks beside an item of a list."""
-        splitting: list[str] = []
-        self._reflow_into_texts(width, policy, splitting=splitting)
-        return tuple(splitting)
+        if policy.list_item_words is None:
+            return ()
+        item_words = policy.list_item_words
+        return tuple(
+            sentence for sentence, lines in self._broken_layouts(width, policy) if break_cost(lines, item_words)
+        )
 
     def text_budget(self, width: int, *, first_line: bool) -> int:
         """The characters of text a line holds, which on the opening line also cede what opens the text."""
         return self.layout.text_budget(self.lines, width, first_line=first_line)
+
+    def _broken_layouts(self, width: int, policy: BreakPolicy) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        broken: list[tuple[str, tuple[str, ...]]] = []
+        self._reflow_into_texts(width, policy, broken=broken)
+        return tuple(broken)
 
     # A sentence takes as few lines as fit, and the author's layout stays when it is legal.
     # A sentence whose new layout would strand a stub or still overflow needs its author,
     # so it keeps the layout they gave it rather than one its own check rejects.
     # A summary never breaks where the text's style guide keeps it to one line.
     def _reflow_into_texts(
-        self, width: int, policy: BreakPolicy, reserve: int = 0, splitting: list[str] | None = None
+        self,
+        width: int,
+        policy: BreakPolicy,
+        reserve: int = 0,
+        broken: list[tuple[str, tuple[str, ...]]] | None = None,
     ) -> tuple[str, ...]:
         body_budget = self.text_budget(width, first_line=False)
         out: list[str] = []
@@ -187,12 +203,8 @@ class LaidOutProse(ProseUnit, abc.ABC):
                     return ()
                 else:
                     laid_out = best_lines
-                if (
-                    splitting is not None
-                    and policy.list_item_words is not None
-                    and break_cost(laid_out, policy.list_item_words)
-                ):
-                    splitting.append(sentence.text)
+                if broken is not None and len(laid_out) > 1:
+                    broken.append((sentence.text, laid_out))
                 out.extend(laid_out)
         return tuple(out)
 

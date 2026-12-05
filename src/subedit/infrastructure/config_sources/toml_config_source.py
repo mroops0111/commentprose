@@ -16,6 +16,9 @@ _PYPROJECT_NAME = 'pyproject.toml'
 # The tables that sit beside [tool.subedit]'s own settings rather than among them.
 _TABLES = ('rules', 'surfaces')
 
+# A file as it stood when read, by its path, the time it last changed, and its size.
+_FileStamp = tuple[pathlib.Path, int, int]
+
 
 class TomlConfigSource:
     """Reads subedit.toml or the tool table in pyproject.toml, found by walking up from the file checked.
@@ -35,6 +38,10 @@ class TomlConfigSource:
         self._formatter_widths = formatter_widths or FormatterWidths({})
         self._fallback_width = fallback_width
         self._file_types = file_types
+        # Each file read so far and each config parsed from one, by its path, the time it last changed, and its size,
+        # so a run over many files reads each once, and every pyproject.toml it passes on the way up once too.
+        self._tables: dict[_FileStamp, dict[str, object] | None] = {}
+        self._config_files: dict[_FileStamp, ConfigFile | None] = {}
 
     def resolve(self, path: str) -> RuleSet:
         config_file = self._read(path)
@@ -79,7 +86,19 @@ class TomlConfigSource:
         config_path = self._locate(pathlib.Path(path))
         if config_path is None:
             return None
-        raw_table = _load(config_path)
+        stamp = _stamp(config_path)
+        if stamp not in self._config_files:
+            self._config_files[stamp] = self._parse(config_path)
+        return self._config_files[stamp]
+
+    def _table(self, config_path: pathlib.Path) -> dict[str, object] | None:
+        stamp = _stamp(config_path)
+        if stamp not in self._tables:
+            self._tables[stamp] = _load(config_path)
+        return self._tables[stamp]
+
+    def _parse(self, config_path: pathlib.Path) -> ConfigFile | None:
+        raw_table = self._table(config_path)
         if raw_table is None:
             return None
         if config_path.name == _PYPROJECT_NAME:
@@ -117,7 +136,7 @@ class TomlConfigSource:
             return True
         # A pyproject.toml that does not parse shows no opt in, and its mistake belongs to the project's other tools.
         try:
-            raw_table = _load(config_path)
+            raw_table = self._table(config_path)
         except ConfigError:
             return False
         tools = raw_table.get('tool') if raw_table else None
@@ -227,6 +246,11 @@ class TomlConfigSource:
             reads_embedded=reads_embedded,
             abbreviations=frozenset(config_file.subedit.abbreviations),
         )
+
+
+def _stamp(path: pathlib.Path) -> _FileStamp:
+    status = path.stat()
+    return path, status.st_mtime_ns, status.st_size
 
 
 # A file that cannot be read is no config, but one that does not parse is a mistake the project should see.

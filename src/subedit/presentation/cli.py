@@ -9,12 +9,10 @@ import typer
 from .. import __version__
 from ..application import (
     CorpusMeter,
-    CorpusStatistics,
     Fixer,
     Linter,
     ReportAggregator,
     RuleEngine,
-    SurfaceStatistics,
 )
 from ..domain.models.document import Document
 from ..domain.models.rule_set import RuleSet
@@ -23,6 +21,8 @@ from ..domain.ports.baseline_source import BaselineSource
 from ..domain.ports.external_linter import ExternalLinter
 from ..infrastructure import (
     ALL_RULES,
+    COMMITTED_MESSAGE,
+    COMMITTED_MESSAGE_NAME,
     DEFAULT_CONFIG_SOURCE,
     DEFAULT_PARSER,
     EXTENSIONS,
@@ -38,7 +38,7 @@ from ..infrastructure import (
     language_id_for,
 )
 from . import report as reporters
-from . import rule_reference
+from . import rule_reference, statistics_report
 
 
 app = typer.Typer(
@@ -50,7 +50,7 @@ _FORMATTERS = {
     'actionable': reporters.actionable,
     'json': reporters.as_json,
 }
-_PERCENTILES = (0.5, 0.75, 0.9, 0.95, 0.99)
+_STATISTICS_FORMATTERS = {'text': statistics_report.text, 'json': statistics_report.as_json}
 # A path of - reads one draft from stdin, as ruff, Prettier, and ESLint take it.
 _STDIN = pathlib.Path('-')
 _STDIN_FILENAME = typer.Option(
@@ -64,6 +64,11 @@ _SINCE = typer.Option(
     'or since a file, written as ./old.md.',
 )
 
+# Commit messages live in git's history rather than in files, so a command reads them only when asked.
+_COMMITS = typer.Option(
+    0, '--commits', min=0, help='Also read the messages of this many recent commits in the repository.'
+)
+
 ConfigT = typing.TypeVar('ConfigT')
 
 
@@ -74,9 +79,10 @@ def check(
     delegate: bool = typer.Option(True, '--delegate/--no-delegate', help='Also run Vale and AutoCorrect.'),
     stdin_filename: pathlib.Path | None = _STDIN_FILENAME,
     since: str | None = _SINCE,
+    commits: int = _COMMITS,
 ) -> None:
     """Report findings, and exit non-zero when any is an error."""
-    documents = _with_baselines(_documents_to_read(paths, stdin_filename=stdin_filename), since)
+    documents = _documents_to_read(paths, stdin_filename=stdin_filename, since=since, commits=commits)
     formatter = _FORMATTERS.get(output)
     if formatter is None:
         typer.echo(f'Unknown output format {output!r}. Choose full, actionable, or json.', err=True)
@@ -105,7 +111,7 @@ def fix(
 
     A draft read from stdin comes back fixed on stdout, with the findings on stderr, so a pipe keeps only the text.
     """
-    documents = _with_baselines(_documents_to_read(paths, stdin_filename=stdin_filename), since)
+    documents = _documents_to_read(paths, stdin_filename=stdin_filename, since=since)
     from_stdin = stdin_filename is not None
     if from_stdin and write:
         _usage_error('--write has no file to write when the draft comes from stdin.')
@@ -121,7 +127,7 @@ def fix(
         if fix_result.has_changes:
             changed_file_count += 1
             if write:
-                pathlib.Path(_file_path(document)).write_text(fix_result.document.text, encoding='utf-8')
+                document.path.write_text(fix_result.document.text, encoding='utf-8')
             elif not from_stdin:
                 typer.echo(_diff(document, fix_result.document))
         if fix_result.unresolved_findings:
@@ -140,11 +146,20 @@ def fix(
 
 
 @app.command()
-def stats(paths: list[pathlib.Path] = typer.Argument(..., help='Files or directories to measure.')) -> None:
-    """Measure the prose of each surface, to set limits from what the codebase already holds."""
-    documents = _load(tuple(paths))
-    _require(documents)
-    typer.echo(_render(CorpusMeter(DEFAULT_PARSER).run(documents)))
+def stats(
+    paths: list[pathlib.Path] = typer.Argument(..., help='Files or directories to measure.'),
+    commits: int = _COMMITS,
+    output: str = typer.Option('text', '--output', help='text or json.'),
+) -> None:
+    """Measure the prose of each surface, to set limits from what the repository already holds.
+
+    Each count a rule takes is measured beside the value the project sets for it, under the project's config.
+    """
+    formatter = _STATISTICS_FORMATTERS.get(output)
+    if formatter is None:
+        _usage_error(f'Unknown output format {output!r}. Choose text or json.')
+    documents = _documents_to_read(paths, stdin_filename=None, since=None, commits=commits)
+    typer.echo(formatter(CorpusMeter(DEFAULT_PARSER, rules=ALL_RULES).run(documents, _rules_for)))
 
 
 @app.command()
@@ -184,7 +199,7 @@ def main() -> int:
 
 
 def _rules_for(document: Document) -> RuleSet:
-    return _config(DEFAULT_CONFIG_SOURCE.resolve, _file_path(document))
+    return _config(DEFAULT_CONFIG_SOURCE.resolve, str(document.path))
 
 
 # A config subedit cannot read stops the run, since checking against defaults the project never chose misleads.
@@ -243,17 +258,24 @@ def _is_written_elsewhere(relative: pathlib.Path) -> bool:
 
 
 # Paths and a draft on stdin are two ways to name the input, so a command takes one.
+# Commit messages join either, though a change read since a revision is a change to files, so they take no baseline.
 def _documents_to_read(
-    paths: list[pathlib.Path] | None, *, stdin_filename: pathlib.Path | None
+    paths: list[pathlib.Path] | None,
+    *,
+    stdin_filename: pathlib.Path | None,
+    since: str | None,
+    commits: int = 0,
 ) -> tuple[Document, ...]:
     named = tuple(paths or ())
     if not named:
         _usage_error('Name files or directories, or - for a draft on stdin.')
     if _STDIN in named:
-        return (_draft_on_stdin(named, stdin_filename),)
-    if stdin_filename is not None:
+        files = (_draft_on_stdin(named, stdin_filename),)
+    elif stdin_filename is not None:
         _usage_error('--stdin-filename names a draft read from stdin, so it needs - as the only path.')
-    documents = _load(named)
+    else:
+        files = _load(named)
+    documents = (_with_baselines(files, since) if files else ()) + _commit_messages(named, commits)
     # A hook names the files a commit holds, and one the project excludes has nothing to check, which is no mistake.
     if not documents and all(path.is_file() and _is_excluded(path) for path in named):
         raise typer.Exit(0)
@@ -278,10 +300,7 @@ def _with_baselines(documents: tuple[Document, ...], since: str | None) -> tuple
     if since is None:
         return documents
     source = _baseline_source(since, documents)
-    return tuple(
-        dataclasses.replace(document, baseline=source.baseline_for(pathlib.Path(_file_path(document))))
-        for document in documents
-    )
+    return tuple(dataclasses.replace(document, baseline=source.baseline_for(document.path)) for document in documents)
 
 
 # A file and a revision can share a name, as a file called HEAD would, so a name that is both is refused, as git does.
@@ -322,6 +341,24 @@ def _revision_source(repository: GitRepository | None, since: str) -> GitRevisio
     return GitRevisionBaselineSource(repository, commit) if commit is not None else None
 
 
+def _commit_messages(paths: tuple[pathlib.Path, ...], count: int) -> tuple[Document, ...]:
+    if not count:
+        return ()
+    path = paths[0] if paths and paths[0] != _STDIN else pathlib.Path()
+    repository = GitRepository.at(path if path.is_dir() else path.parent)
+    if repository is None:
+        _usage_error(f'--commits reads the history of a git repository, and {path} is in none.')
+    # Each message is named in a folder named by its commit, so a finding says which commit it is in.
+    return tuple(
+        Document(
+            uri=repository.tree_git_path(logged.commit, COMMITTED_MESSAGE_NAME).as_uri(),
+            text=logged.message,
+            language_id=COMMITTED_MESSAGE.language_id,
+        )
+        for logged in repository.logged_commits(count)
+    )
+
+
 def _require(documents: tuple[Document, ...]) -> None:
     if not documents:
         typer.echo('No readable source files found.', err=True)
@@ -351,12 +388,8 @@ def _external_linters(delegate: bool) -> tuple[ExternalLinter, ...]:
     return EXTERNAL_LINTERS
 
 
-def _file_path(document: Document) -> str:
-    return document.uri.removeprefix('file://')
-
-
 def _diff(before: Document, after: Document) -> str:
-    path = _file_path(before)
+    path = str(before.path)
     return ''.join(
         difflib.unified_diff(
             source_lines(before.text),
@@ -365,36 +398,6 @@ def _diff(before: Document, after: Document) -> str:
             tofile=path,
         )
     ).rstrip('\n')
-
-
-def _render(statistics: CorpusStatistics) -> str:
-    return '\n\n'.join(_render_surface(measured) for measured in statistics.surfaces)
-
-
-def _render_surface(measured: SurfaceStatistics) -> str:
-    heading = (
-        f'{"group":24s} {"n":>6s} {"med":>5s} '
-        + ' '.join(f'p{int(fraction * 100):<3d}' for fraction in _PERCENTILES)
-        + '  max'
-    )
-    lines = [f'{measured.surface}: {measured.document_count} documents, {measured.unit_count} units']
-    if measured.line_counts:
-        lines.extend(['', 'unit line counts', heading])
-        lines.extend(_row(distribution.label, distribution) for distribution in measured.line_counts)
-    distributions = (measured.physical_widths, measured.sentence_lengths)
-    for distribution in (distribution for distribution in distributions if distribution.count):
-        lines.extend(['', distribution.label, _row('', distribution)])
-    lines.extend(['', 'sentences over width with no comma to break at'])
-    for width, sentence_count in measured.unbreakable_counts_by_width:
-        sentence_total = measured.sentence_lengths.count
-        percentage = sentence_count / sentence_total * 100 if sentence_total else 0.0
-        lines.append(f'  width {width:3d}  {sentence_count:5d} sentences  {percentage:5.2f}%')
-    return '\n'.join(lines)
-
-
-def _row(label: str, distribution: typing.Any) -> str:
-    cells = ' '.join(f'{distribution.percentile(fraction):<4d}' for fraction in _PERCENTILES)
-    return f'{label:24s} {distribution.count:6d} {distribution.median:5d} {cells} {distribution.maximum:4d}'
 
 
 if __name__ == '__main__':

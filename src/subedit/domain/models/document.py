@@ -1,5 +1,8 @@
 import dataclasses
 import functools
+import pathlib
+import urllib.parse
+import urllib.request
 
 from .baseline import Baseline
 from .position import PositionMap
@@ -17,6 +20,11 @@ class Document:
     language_id: str
     version: int = 0
     baseline: Baseline | None = None
+
+    @property
+    def path(self) -> pathlib.Path:
+        """The file the document stands for, read back from its URI, which escapes a character such as a space."""
+        return pathlib.Path(urllib.request.url2pathname(urllib.parse.urlparse(self.uri).path))
 
     @functools.cached_property
     def positions(self) -> PositionMap:

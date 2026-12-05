@@ -1,7 +1,7 @@
 import pathlib
 import re
 
-from ...infrastructure import GitRepository
+from ...infrastructure import COMMITTED_MESSAGE_NAME, GitRepository
 from ..agent_written_text import AgentWrittenText
 from ..harnesses import ShellCommand
 from .shell_command_reader import ShellCommandReader
@@ -10,8 +10,6 @@ from .shell_command_reader import ShellCommandReader
 # git takes its own options before the subcommand, and -C among them moves where it runs.
 _GIT_COMMIT = re.compile(r'(?:^|[\s;&|(])git((?:\s+(?:-C\s+\S+|-c\s+\S+|--?[\w-]+(?:=\S+)?))*)\s+commit(?=\s|$|[;&|)])')
 _CHANGE_DIRECTORY = re.compile(r'-C\s+(\S+)')
-# git writes the message it commits to this file, so a commit is checked as that file would be.
-_MESSAGE_FILE = 'COMMIT_EDITMSG'
 
 
 class CommittedMessage(AgentWrittenText):
@@ -23,7 +21,7 @@ class CommittedMessage(AgentWrittenText):
 
     @property
     def path(self) -> pathlib.Path:
-        return self._repository.git_path(_MESSAGE_FILE)
+        return self._repository.tree_git_path(COMMITTED_MESSAGE_NAME)
 
     def read(self) -> str | None:
         return self._message

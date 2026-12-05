@@ -10,6 +10,16 @@ import time
 _RECENT_SECONDS = 600
 # The reflog names each move of HEAD by the command that made it, as in "commit (amend): ...".
 _COMMIT_ACTION = 'commit'
+# log.showSignature prints each signature check before the format, which would run into the fields read.
+_NO_SIGNATURE = '--no-show-signature'
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class LoggedCommit:
+    """A commit as git log lists it, by its short hash, with its message."""
+
+    commit: str
+    message: str
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -29,6 +39,15 @@ class GitRepository:
         relative = _git(self.root, 'rev-parse', '--git-path', name) or f'.git/{name}'
         return (self.root / relative).resolve()
 
+    def tree_git_path(self, *names: str) -> pathlib.Path:
+        """A path under .git at the top of this working tree, which names text git keeps in no file, such as a message.
+
+        Unlike git_path, it stays in this working tree where .git is a file or another tree's folder holds git's files,
+        as in a linked worktree or a submodule, so the config found for it is this tree's own.
+        Nothing is written there.
+        """
+        return self.root.joinpath('.git', *names)
+
     def commit_named(self, revision: str) -> str | None:
         """The commit a revision names, or None when it names none.
 
@@ -47,6 +66,24 @@ class GitRepository:
             return None
         return _git(self.root, 'show', f'{commit}:{relative}', strip=False)
 
+    def logged_commits(self, count: int) -> tuple['LoggedCommit', ...]:
+        """The newest commits from HEAD with their messages, leaving out merges, whose messages git writes."""
+        log = _git(
+            self.root,
+            'log',
+            f'--max-count={count}',
+            '--no-merges',
+            _NO_SIGNATURE,
+            '--format=%h%x00%B%x00',
+            strip=False,
+        )
+        fields = (log or '').split('\0')
+        return tuple(
+            LoggedCommit(commit.strip(), f'{message.strip()}\n')
+            for commit, message in zip(fields[::2], fields[1::2], strict=False)
+            if commit.strip()
+        )
+
     def recent_commit_message(self) -> str | None:
         """The message of a commit made in the last few minutes, or None when HEAD last moved for another reason."""
         entry = _git(self.root, 'reflog', '-1', '--date=unix', '--format=%gd %gs')
@@ -58,7 +95,7 @@ class GitRepository:
             return None
         if time.time() - int(moved_at) > _RECENT_SECONDS:
             return None
-        return _git(self.root, 'log', '-1', '--format=%B', strip=False)
+        return _git(self.root, 'log', '-1', _NO_SIGNATURE, '--format=%B', strip=False)
 
 
 # Output is None when git is missing or the command fails, since every caller treats both as no answer.
@@ -69,7 +106,14 @@ def _git(directory: pathlib.Path, *arguments: str, strip: bool = True) -> str | 
     try:
         # The arguments are subedit's own, never text from the payload.
         completed = subprocess.run(  # noqa: S603
-            [executable, *arguments], cwd=directory, capture_output=True, text=True, encoding='utf-8', check=False
+            [executable, *arguments],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            # A commit message in another encoding still reads, with its odd bytes replaced.
+            errors='replace',
+            check=False,
         )
     except (OSError, ValueError):
         return None

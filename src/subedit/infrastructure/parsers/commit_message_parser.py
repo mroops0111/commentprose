@@ -1,3 +1,4 @@
+import abc
 import re
 
 from ...domain.models.commit_message import CommitBody, CommitSubject
@@ -18,6 +19,17 @@ COMMIT_MESSAGE = FileType(
     file_names=frozenset({'COMMIT_EDITMSG', 'MERGE_MSG', 'SQUASH_MSG', 'TAG_EDITMSG'}),
     line_width=72,
 )
+# A message read back from git's history, which no file holds, is named by this file name,
+# so it reads as the same surface while its own parser reads it.
+COMMITTED_MESSAGE_NAME = 'COMMITTED_MSG'
+COMMITTED_MESSAGE = FileType(
+    language_id='git-committed',
+    extensions=frozenset(),
+    canonical_extension='.md',
+    surface=COMMIT_MESSAGE.surface,
+    file_names=frozenset({COMMITTED_MESSAGE_NAME}),
+    line_width=COMMIT_MESSAGE.line_width,
+)
 
 # A Conventional Commits type with its scope and breaking mark, or a subsystem as the Linux kernel writes it.
 _PREFIX = re.compile(r'^[\w./-]+(?:\([^)]*\))?!?: ')
@@ -28,12 +40,8 @@ _COMMENT = '#'
 _TRAILER = re.compile(r'^[A-Za-z0-9][\w-]*: \S|^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #\d+\s*$', re.IGNORECASE)
 
 
-class CommitMessageParser(SourceParser[ProseUnit]):
-    """Reads a commit message as its subject and its body, leaving the trailers and git's comments unread."""
-
-    @property
-    def file_types(self) -> tuple[FileType, ...]:
-        return (COMMIT_MESSAGE,)
+class CommitMessageParser(SourceParser[ProseUnit], abc.ABC):
+    """Reads a commit message as its subject and its body, leaving the trailers unread."""
 
     @property
     def unit_types(self) -> tuple[type[ProseUnit], ...]:
@@ -41,9 +49,7 @@ class CommitMessageParser(SourceParser[ProseUnit]):
 
     def read(self, document: Document) -> ParsedDocument[ProseUnit]:
         lines = _Lines(document.text)
-        message_end = next(
-            (index for index, text in enumerate(lines.texts) if text.startswith(_COMMENT)), len(lines.texts)
-        )
+        message_end = self.message_end(lines.texts)
         subject_index = next((index for index in range(message_end) if lines.texts[index].strip()), None)
         if subject_index is None:
             return ParsedDocument(skipped=lines.span_from(message_end))
@@ -66,6 +72,10 @@ class CommitMessageParser(SourceParser[ProseUnit]):
             )
         return ParsedDocument(units=tuple(units), skipped=lines.span_from(body_end, skip_blank=True))
 
+    @abc.abstractmethod
+    def message_end(self, texts: list[str]) -> int:
+        """The index of the first line past the author's message, where whatever git adds after it begins."""
+
     def _subject(self, lines: '_Lines', index: int, message_end: int) -> CommitSubject:
         text = lines.texts[index]
         prefix = _PREFIX.match(text)
@@ -76,6 +86,31 @@ class CommitMessageParser(SourceParser[ProseUnit]):
             description=text[prefix.end() :] if prefix else text,
             runs_into_body=following < message_end and bool(lines.texts[following].strip()),
         )
+
+
+class EditedMessageParser(CommitMessageParser):
+    """Reads a message as git hands it to the editor and the commit-msg hook, before its cleanup drops comments."""
+
+    @property
+    def file_types(self) -> tuple[FileType, ...]:
+        return (COMMIT_MESSAGE,)
+
+    def message_end(self, texts: list[str]) -> int:
+        return next((index for index, text in enumerate(texts) if text.startswith(_COMMENT)), len(texts))
+
+
+class CommittedMessageParser(CommitMessageParser):
+    """Reads a message git has committed, whose cleanup already dropped the comments, so a line opening on # is text.
+
+    Such a line is a Markdown heading or an issue number, as a squash merge writes.
+    """
+
+    @property
+    def file_types(self) -> tuple[FileType, ...]:
+        return (COMMITTED_MESSAGE,)
+
+    def message_end(self, texts: list[str]) -> int:
+        return len(texts)
 
 
 class _Lines:

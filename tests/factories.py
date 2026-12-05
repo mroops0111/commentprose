@@ -52,6 +52,11 @@ def commit_message(text: str) -> Document:
     return Document(uri='file:///repository/.git/COMMIT_EDITMSG', text=text, language_id='git-commit')
 
 
+def committed_message(text: str) -> Document:
+    """A message read back from git's history, after git's cleanup, named as subedit names one."""
+    return Document(uri='file:///repository/.git/abc1234/COMMITTED_MSG', text=text, language_id='git-committed')
+
+
 def rule_ids(rules: typing.Iterable[Rule[typing.Any]]) -> frozenset[str]:
     """The IDs of the rules given, to enable exactly those."""
     return frozenset(rule.metadata.rule_id for rule in rules)

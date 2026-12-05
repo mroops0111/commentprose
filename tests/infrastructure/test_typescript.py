@@ -294,6 +294,7 @@ def test_an_inline_link_closing_a_jsdoc_line_is_prose() -> None:
 def test_every_extension_and_file_name_aliases_to_the_one_prose_tools_know() -> None:
     assert PATH_ALIASES == {
         'COMMIT_EDITMSG': '.md',
+        'COMMITTED_MSG': '.md',
         'MERGE_MSG': '.md',
         'SQUASH_MSG': '.md',
         'TAG_EDITMSG': '.md',

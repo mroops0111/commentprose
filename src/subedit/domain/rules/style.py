@@ -3,11 +3,13 @@ import re
 import typing
 
 from ..models.diagnostic import Diagnostic, Fix, FixKind, RuleMetadata, Severity
+from ..models.measurement import Measurement
 from ..models.prose import is_protected, is_wide, protected_spans, words_pattern
 from ..models.prose_unit import ProseLine, ProseUnit
-from ..models.rule_option import ChoiceOption, CountOption, ReplacementsOption
+from ..models.rule_option import ChoiceOption, CountOption, CountRole, ReplacementsOption
+from ..models.rule_set import RuleSettings
 from ..models.title_case import title_case
-from ..ports.rule import Rule, RuleContext
+from ..ports.rule import MeasuredRule, Rule, RuleContext
 from .markdown import title_case_settings
 
 
@@ -19,11 +21,11 @@ _LABEL = re.compile(
     r'(?P<label>(?:`[^`]*`|[^\s*_:：.,;!?。，；！？`])(?:`[^`]*`|\.(?=\S)|[^*_:：.;!?。；！？`]){0,79}?)'
     r'(?P<close>\*\*|__)?(?P<note>\s*\([^()]*\))?(?P<colon>[:：])'
 )
-_MAX_LABEL_WORDS = CountOption('max-label-words', 5)
-_MAX_BOLD_LABEL_WORDS = CountOption('max-bold-label-words', 10)
-_MAX_FULL_WIDTH_LABEL_CHARACTERS = CountOption('max-full-width-label-characters', 12)
+_MAX_LABEL_WORDS = CountOption('max-label-words', 5, CountRole.MAXIMUM)
+_MAX_BOLD_LABEL_WORDS = CountOption('max-bold-label-words', 10, CountRole.MAXIMUM)
+_MAX_FULL_WIDTH_LABEL_CHARACTERS = CountOption('max-full-width-label-characters', 12, CountRole.MAXIMUM)
 # A paragraph, unlike a list item, opens with a label only as a capitalized tag such as Note.
-_MAX_TAG_WORDS = CountOption('max-tag-words', 3)
+_MAX_TAG_WORDS = CountOption('max-tag-words', 3, CountRole.MAXIMUM)
 # The auxiliary and modal verbs, each finite in every form listed,
 # which make the words before a colon a clause, as in "The write is idempotent:", rather than a label.
 _AUXILIARIES = frozenset(
@@ -75,7 +77,7 @@ _LABEL_MESSAGE = (
 )
 
 
-class MidSentenceColonRule(Rule[ProseUnit]):
+class MidSentenceColonRule(MeasuredRule[ProseUnit]):
     metadata = RuleMetadata(
         rule_id='mid-sentence-colon',
         summary='A colon stands only in a heading, after a label, or at the end of a line leading into a list or block.',
@@ -87,18 +89,13 @@ class MidSentenceColonRule(Rule[ProseUnit]):
     def check(self, unit: ProseUnit, context: RuleContext) -> typing.Iterable[Diagnostic]:
         if unit.is_heading or not unit.is_own_prose:
             return
-        limits = _LabelLimits.of(context)
+        settings = context.settings(self.metadata.rule_id)
         for line in unit.prose_lines():
-            spans = protected_spans(line.text)
-            label = _label_colon(line, limits)
-            sure_label = label.colon if label is not None and label.is_sure else None
-            unsure_label = label.colon if label is not None and not label.is_sure else None
-            trailing = line.text.rstrip().rstrip('*_')
-            for colon in _COLON.finditer(line.text):
-                offset = colon.start()
-                if offset == sure_label or is_protected(offset, spans) or not _closes_a_clause(line.text, offset):
-                    continue
-                if offset >= len(trailing) - 1 and line.ends_paragraph:
+            label = _label_in(line)
+            sure_label = label.colon if label is not None and label.fits(settings) else None
+            unsure_label = label.colon if label is not None and label.may_run_long and sure_label is None else None
+            for offset in _judged_colons(line):
+                if offset == sure_label:
                     continue
                 yield Diagnostic(
                     rule_id=self.metadata.rule_id,
@@ -108,6 +105,16 @@ class MidSentenceColonRule(Rule[ProseUnit]):
                     # Whether the words before a colon name the item or open a sentence is a guess.
                     tentative=offset == unsure_label,
                 )
+
+    def measure(self, unit: ProseUnit, context: RuleContext) -> typing.Iterable[Measurement]:
+        if unit.is_heading or not unit.is_own_prose:
+            return
+        for line in unit.prose_lines():
+            label = _label_in(line)
+            if label is None or label.colon not in _judged_colons(line):
+                continue
+            for bound in label.bounds:
+                yield Measurement(bound.limit, bound.length)
 
 
 class ParenthesisStyleRule(Rule[ProseUnit]):
@@ -261,14 +268,13 @@ class ListLabelNotBoldRule(Rule[ProseUnit]):
                 )
 
 
+# The colon rule owns what a label is, and the list label rules follow it, so they never disagree.
 def _list_labels(unit: ProseUnit, context: RuleContext) -> typing.Iterator[tuple[ProseLine, re.Match[str]]]:
-    limits = _LabelLimits.of(context)
+    settings = context.settings(MidSentenceColonRule.metadata.rule_id)
     for line in unit.prose_lines():
-        if not line.opens_item:
-            continue
-        label = _LABEL.match(line.text)
-        if label is not None and _is_label(label.group('label'), limits):
-            yield line, label
+        label = _label_in(line) if line.opens_item else None
+        if label is not None and label.fits(settings):
+            yield line, label.match
 
 
 def _half_width(text: str, start: int, end: int, inside: str) -> str:
@@ -300,58 +306,71 @@ def _spaces_around(text: str, start: int, end: int) -> tuple[int, int]:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _LabelLimits:
-    words: int
-    bold_words: int
-    full_width_characters: int
-    tag_words: int
+class _Bound:
+    """A count a label is held to, with how far the label runs in it."""
 
-    @classmethod
-    def of(cls, context: RuleContext) -> '_LabelLimits':
-        """The colon rule owns what a label is, and the list label rules follow it, so they never disagree."""
-        settings = context.settings(MidSentenceColonRule.metadata.rule_id)
-        return cls(
-            words=settings.value(_MAX_LABEL_WORDS),
-            bold_words=settings.value(_MAX_BOLD_LABEL_WORDS),
-            full_width_characters=settings.value(_MAX_FULL_WIDTH_LABEL_CHARACTERS),
-            tag_words=settings.value(_MAX_TAG_WORDS),
-        )
+    limit: CountOption
+    length: int
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _LabelColon:
-    colon: int
-    # Whether the words before the colon surely form a label, rather than possibly a clause.
-    is_sure: bool
+class _Label:
+    """Words in a label's place before a colon, held to every count that bounds a label of their kind."""
+
+    match: re.Match[str]
+    # Empty where the words carry a verb such as is, which makes them a clause at any length.
+    bounds: tuple[_Bound, ...]
+    # Past its limit, an item's label may still be one, while a paragraph's words open a sentence.
+    may_run_long: bool
+
+    @property
+    def colon(self) -> int:
+        return self.match.start('colon')
+
+    def fits(self, settings: RuleSettings) -> bool:
+        return bool(self.bounds) and all(0 < bound.length <= settings.value(bound.limit) for bound in self.bounds)
 
 
-# A list item may open with any short label, while a paragraph opens with one only as a capitalized tag such as Note.
+# A list item may open with any short label,
+# while a paragraph opens with one only as a short capitalized tag, such as Note.
 # A label the author set in bold is taken at their word, up to a longer limit.
-# Past a limit, words in a label's place may still be one, while a paragraph that opens with no tag opens a sentence.
-def _label_colon(line: ProseLine, limits: _LabelLimits) -> _LabelColon | None:
-    label = _LABEL.match(line.text) if line.opens_item or line.opens_paragraph else None
-    if label is None:
+def _label_in(line: ProseLine) -> _Label | None:
+    match = _LABEL.match(line.text) if line.opens_item or line.opens_paragraph else None
+    if match is None:
         return None
-    text, colon = label.group('label'), label.start('colon')
-    if label.group('open'):
-        return _LabelColon(colon, is_sure=len(text.split()) <= limits.bold_words)
+    text = match.group('label')
+    words = text.split()
+    if match.group('open'):
+        return _Label(match, (_Bound(_MAX_BOLD_LABEL_WORDS, len(words)),), may_run_long=True)
+    length = _length_bound(text)
     if line.opens_item:
-        return _LabelColon(colon, is_sure=_is_label(text, limits))
-    return _LabelColon(colon, is_sure=True) if _is_label(text, limits) and _is_tag(text, limits) else None
+        return _Label(match, () if length is None else (length,), may_run_long=True)
+    if length is None or not all(word[:1].isupper() for word in words):
+        return None
+    return _Label(match, (length, _Bound(_MAX_TAG_WORDS, len(words))), may_run_long=False)
 
 
-def _is_label(text: str, limits: _LabelLimits) -> bool:
+# Wide text runs in characters and English in words, where a verb such as is makes the words a clause.
+def _length_bound(text: str) -> _Bound | None:
     if any(map(is_wide, text)):
-        return len(text.strip()) <= limits.full_width_characters
+        return _Bound(_MAX_FULL_WIDTH_LABEL_CHARACTERS, len(text.strip()))
     words = text.split()
-    if any(word.lower() in _AUXILIARIES for word in words):
-        return False
-    return 0 < len(words) <= limits.words and not text.rstrip().endswith(('http', 'https'))
+    if any(word.lower() in _AUXILIARIES for word in words) or text.rstrip().endswith(('http', 'https')):
+        return None
+    return _Bound(_MAX_LABEL_WORDS, len(words))
 
 
-def _is_tag(text: str, limits: _LabelLimits) -> bool:
-    words = text.split()
-    return 0 < len(words) <= limits.tag_words and all(word[:1].isupper() for word in words)
+# A colon the rule judges closes a clause outside code, unless it ends its paragraph, leading into a list or block.
+def _judged_colons(line: ProseLine) -> tuple[int, ...]:
+    spans = protected_spans(line.text)
+    trailing = line.text.rstrip().rstrip('*_')
+    return tuple(
+        colon.start()
+        for colon in _COLON.finditer(line.text)
+        if not is_protected(colon.start(), spans)
+        and _closes_a_clause(line.text, colon.start())
+        and not (colon.start() >= len(trailing) - 1 and line.ends_paragraph)
+    )
 
 
 # A half-width colon closes a clause only before a space or the end of the line, which leaves out a time or a scheme.

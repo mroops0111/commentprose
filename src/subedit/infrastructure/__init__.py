@@ -32,14 +32,17 @@ from .config_sources import CONFIG_NAME, ConfigError, FormatterWidths, TomlConfi
 from .git import GitHookInstallError, GitHooks, GitRepository
 from .linters import AutoCorrectLinter, ValeLinter
 from .parsers import (
+    COMMITTED_MESSAGE,
+    COMMITTED_MESSAGE_NAME,
     JAVASCRIPT,
     JSON,
     PYTHON,
     TSX,
     TYPESCRIPT,
     YAML,
-    CommitMessageParser,
+    CommittedMessageParser,
     CompositeParser,
+    EditedMessageParser,
     LanguageProfile,
     MarkdownParser,
     NodeRole,
@@ -49,7 +52,7 @@ from .parsers import (
 
 LANGUAGES: tuple[LanguageProfile, ...] = (PYTHON, TYPESCRIPT, TSX, JAVASCRIPT, YAML, JSON)
 COMMENT_PARSER = TreeSitterParser(LANGUAGES)
-DEFAULT_PARSER = CompositeParser((COMMENT_PARSER, MarkdownParser(), CommitMessageParser()))
+DEFAULT_PARSER = CompositeParser((COMMENT_PARSER, MarkdownParser(), EditedMessageParser(), CommittedMessageParser()))
 
 FILE_TYPES = DEFAULT_PARSER.file_types
 EXTENSIONS = frozenset(extension for file_type in FILE_TYPES for extension in file_type.extensions)
@@ -104,6 +107,8 @@ EXTERNAL_LINTERS = (ValeLinter(aliases=PATH_ALIASES), AutoCorrectLinter(aliases=
 __all__ = [
     'ALL_RULES',
     'COMMENT_PARSER',
+    'COMMITTED_MESSAGE',
+    'COMMITTED_MESSAGE_NAME',
     'COMMIT_RULES',
     'CONFIG_NAME',
     'DEFAULT_CONFIG_SOURCE',

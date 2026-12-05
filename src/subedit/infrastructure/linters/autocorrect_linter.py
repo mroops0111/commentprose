@@ -39,9 +39,7 @@ class AutoCorrectLinter(ExternalLinter):
         self._load_config()
         # Its grammar gives up on a large file, and one file it cannot read must not stop the run.
         try:
-            corrected_text = autocorrect_py.format_for(
-                document.text, as_known_path(document.uri.removeprefix('file://'), self._aliases)
-            )
+            corrected_text = autocorrect_py.format_for(document.text, as_known_path(document.path, self._aliases))
         except ValueError:
             return ()
         if corrected_text == document.text:

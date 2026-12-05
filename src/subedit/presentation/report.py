@@ -11,7 +11,7 @@ def full(document: Document, report: Report) -> str:
     lines: list[str] = []
     for diagnostic in report.diagnostics:
         position = document.positions.to_position(diagnostic.range.start)
-        location = f'{_path(document)}:{position.line + 1}:{position.character + 1}'
+        location = f'{document.path}:{position.line + 1}:{position.character + 1}'
         lines.append(f'{location}  {diagnostic.severity.name.lower()}  {diagnostic.rule_id}  {diagnostic.message}')
     return '\n'.join(lines)
 
@@ -28,7 +28,7 @@ def advice(document: Document, report: Report) -> str:
     if not report.advisory:
         return ''
     lines = [
-        f'{len(report.advisory)} {"warning" if len(report.advisory) == 1 else "warnings"} in {_path(document)}, worth a look but not required.',
+        f'{len(report.advisory)} {"warning" if len(report.advisory) == 1 else "warnings"} in {document.path}, worth a look but not required.',
         "Each is a judgment call. Rewrite the text where the finding holds, and leave it where the text meets the rule's criteria.",
     ]
     lines.extend(_finding_lines(document, report.advisory))
@@ -44,11 +44,11 @@ def actionable(document: Document, report: Report) -> str:
     if report.mechanical:
         mechanical_count = len(report.mechanical)
         return (
-            f'Nothing needs rewriting in {_path(document)}. '
+            f'Nothing needs rewriting in {document.path}. '
             f'{mechanical_count} finding{"s" if mechanical_count != 1 else ""} can be repaired mechanically, '
             'so run fix rather than editing by hand.'
         )
-    return f'No findings in {_path(document)}.'
+    return f'No findings in {document.path}.'
 
 
 def as_json(document: Document, report: Report) -> str:
@@ -66,7 +66,7 @@ def as_json(document: Document, report: Report) -> str:
 def _rewrite_brief(document: Document, report: Report) -> str:
     finding_count = len(report.blocking)
     lines = [
-        f'{finding_count} {"finding needs" if finding_count == 1 else "findings need"} rewriting in {_path(document)}.',
+        f'{finding_count} {"finding needs" if finding_count == 1 else "findings need"} rewriting in {document.path}.',
         'Each states the fix. Apply it in place, do not add a suppression comment.',
         '',
     ]
@@ -97,7 +97,3 @@ def _encode(document: Document, diagnostic: Diagnostic) -> dict[str, object]:
             'end': {'line': end_position.line, 'character': end_position.character},
         },
     }
-
-
-def _path(document: Document) -> str:
-    return document.uri.removeprefix('file://')

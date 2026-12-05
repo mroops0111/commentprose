@@ -1,5 +1,5 @@
 import pytest
-from factories import commit_message, fixed, found, lint, rule_set
+from factories import commit_message, committed_message, fixed, found, lint, rule_set
 
 from subedit.domain import CommitBody, CommitSubject, RuleSettings, Severity
 from subedit.infrastructure import DEFAULT_PARSER
@@ -40,6 +40,20 @@ def test_a_message_reads_as_its_subject_and_its_body() -> None:
 )
 def test_trailers_and_what_git_adds_are_left_unread(text: str) -> None:
     assert [type(unit) for unit in units(text)] == [CommitSubject]
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        pytest.param('Add the parser\n\n## Summary\n\nIt reads the subject.\n', id='a heading in the body'),
+        pytest.param('#12 Add the parser\n\nIt reads the subject.\n', id='an issue number opening the subject'),
+    ],
+)
+def test_a_committed_message_reads_a_line_opening_on_a_hash_as_text(text: str) -> None:
+    subject, body = DEFAULT_PARSER.parse(committed_message(text))
+    assert isinstance(subject, CommitSubject)
+    assert isinstance(body, CommitBody)
+    assert body.render().endswith('It reads the subject.')
 
 
 def test_a_message_of_comments_alone_has_nothing_to_read() -> None:
